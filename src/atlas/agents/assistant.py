@@ -1,26 +1,43 @@
-from os import system
 from typing import Literal
 
 from langchain.agents import create_agent
+from langchain.agents.middleware import (
+    HumanInTheLoopMiddleware,
+    ModelCallLimitMiddleware,
+    ModelFallbackMiddleware,
+    PIIMiddleware,
+    ToolCallLimitMiddleware,
+)
+from langchain.tools import tool
+from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel, Field
 
 from atlas.config import settings
-from atlas.tools.basic import lookup_employee, today
+from atlas.context import AtlasContext
+from atlas.middleware.custom import tenant_prompt, log_usage
+from atlas.tools.basic import lookup_employee, today, send_email, lookup_team
 
-SYSTEM_PROMPT = """You are Atlas, an internal assistance for employees.
-Use tools for facts you don't know. If a tool returns an error, explain it plainly.
-Never invent people, dates or policies.
-"""
 
 class Answer(BaseModel):
     answer: str = Field(description="The reply shown to the user, in markdown")
     sources: list[str] =Field(default_factory=list, description="Tool names or document paths used")
     confidence: Literal["low", "medium", "high"]
 
-def build_assistant():
+def build_assistant(checkpointer=None):
     return create_agent(
         model=settings.default_model,
-        tools=[lookup_employee, today],
-        system_prompt=SYSTEM_PROMPT,
-        response_format=Answer
+        tools=[lookup_employee, lookup_team, today, send_email],
+        response_format=Answer,
+        context_schema=AtlasContext,
+        middleware=[
+            tenant_prompt,
+            PIIMiddleware("credit_card", strategy="block", apply_to_input=True),
+            PIIMiddleware("email", strategy="redact", apply_to_input=True),
+            ModelCallLimitMiddleware(run_limit=12, exit_behavior="end"),
+            ToolCallLimitMiddleware(tool_name="lookup_employee", run_limit=5),
+            ModelFallbackMiddleware(settings.fallback_model),
+            HumanInTheLoopMiddleware(interrupt_on={"send_email": True}),
+            log_usage,
+        ],
+        checkpointer=checkpointer or InMemorySaver(),
     )
