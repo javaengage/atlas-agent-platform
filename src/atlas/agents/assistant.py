@@ -8,14 +8,15 @@ from langchain.agents.middleware import (
     PIIMiddleware,
     ToolCallLimitMiddleware,
 )
-from langchain.tools import tool
-from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.store.base import BaseStore
 from pydantic import BaseModel, Field
 
 from atlas.config import settings
 from atlas.context import AtlasContext
 from atlas.middleware.custom import tenant_prompt, log_usage
 from atlas.tools.basic import lookup_employee, today, send_email, lookup_team
+from atlas.tools.memory import remember, recall
 
 
 class Answer(BaseModel):
@@ -23,10 +24,10 @@ class Answer(BaseModel):
     sources: list[str] =Field(default_factory=list, description="Tool names or document paths used")
     confidence: Literal["low", "medium", "high"]
 
-def build_assistant(checkpointer=None):
+def build_assistant(checkpointer: BaseCheckpointSaver, store: BaseStore):
     return create_agent(
         model=settings.default_model,
-        tools=[lookup_employee, lookup_team, today, send_email],
+        tools=[lookup_employee, lookup_team, today, send_email, remember, recall],
         response_format=Answer,
         context_schema=AtlasContext,
         middleware=[
@@ -39,5 +40,6 @@ def build_assistant(checkpointer=None):
             HumanInTheLoopMiddleware(interrupt_on={"send_email": True}),
             log_usage,
         ],
-        checkpointer=checkpointer or InMemorySaver(),
+        checkpointer=checkpointer,
+        store=store,
     )
