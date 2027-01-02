@@ -14,9 +14,10 @@ from pydantic import BaseModel, Field
 
 from atlas.config import settings
 from atlas.context import AtlasContext
-from atlas.middleware.custom import tenant_prompt, log_usage
-from atlas.tools.basic import lookup_employee, today, send_email, lookup_team
-from atlas.tools.memory import remember, recall
+from atlas.middleware.custom import log_usage, tenant_prompt
+from atlas.tools.basic import lookup_employee, lookup_team, send_email, today
+from atlas.tools.memory import recall, remember
+from atlas.tools.notes import read_note, write_note
 
 
 class Answer(BaseModel):
@@ -27,7 +28,8 @@ class Answer(BaseModel):
 def build_assistant(checkpointer: BaseCheckpointSaver, store: BaseStore):
     return create_agent(
         model=settings.default_model,
-        tools=[lookup_employee, lookup_team, today, send_email, remember, recall],
+        tools=[lookup_employee, lookup_team, today, send_email,
+               remember, recall, write_note, read_note],
         response_format=Answer,
         context_schema=AtlasContext,
         middleware=[
